@@ -1,0 +1,8 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "ir.spmotor.admin",
+    "sha256_cert_fingerprints": ["B6:47:CB:4E:B0:6D:3E:C6:53:DA:1C:8E:24:9A:69:95:91:17:EC:1F:DA:32:7A:8D:02:16:F7:36:59:1E:D9:9F"]
+  }
+}]
