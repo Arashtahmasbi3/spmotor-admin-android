@@ -24,6 +24,12 @@ jobs:
       - name: Decode keystore
         run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > android.keystore
 
+      - name: Check keystore
+        run: |
+          ls -l android.keystore
+          sha256sum android.keystore
+          file android.keystore
+
       - name: Set version
         run: |
           sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/" app/build.gradle
