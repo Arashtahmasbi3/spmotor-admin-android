@@ -55,7 +55,7 @@ android {
     namespace "ir.spmotor.admin"
     defaultConfig {
         applicationId "ir.spmotor.admin"
-        minSdkVersion 24
+        minSdkVersion 21
         targetSdkVersion 36
         versionCode 1
         versionName "1.0.0"
@@ -157,6 +157,8 @@ android {
             storePassword System.getenv("KEYSTORE_PASSWORD") ?: ""
             keyAlias System.getenv("KEY_ALIAS") ?: "android"
             keyPassword System.getenv("KEY_PASSWORD") ?: ""
+            enableV1Signing true
+            enableV2Signing true
         }
     }
     buildTypes {
