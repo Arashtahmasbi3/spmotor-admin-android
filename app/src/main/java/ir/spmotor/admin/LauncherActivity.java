@@ -1,103 +1,181 @@
 package ir.spmotor.admin;
 
-import android.app.AlertDialog;
-import android.content.DialogInterface;
+import android.Manifest;
+import android.app.Activity;
 import android.content.Intent;
-import android.content.pm.ActivityInfo;
-import android.content.pm.PackageInfo;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
+import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
-
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
-import java.net.HttpURLConnection;
-import java.net.URL;
-
-public class LauncherActivity
-        extends com.google.androidbrowserhelper.trusted.LauncherActivity {
+public class LauncherActivity extends Activity {
+    private static final String HOME_URL = "https://spmotor.ir/admin";
+    private static final int FILE_CHOOSER_REQUEST = 100;
+    private WebView webView;
+    private ValueCallback<Uri[]> filePathCallback;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        // Setting an orientation crashes the app due to the transparent background on Android 8.0
-        // Oreo and below. We only set the orientation on Oreo and above.
-        if (Build.VERSION.SDK_INT > Build.VERSION_CODES.O) {
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT);
-        } else {
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 200);
         }
-        checkForUpdates();
-    }
 
-    @Override
-    protected Uri getLaunchingUrl() {
-        return super.getLaunchingUrl();
-    }
+        webView = new WebView(this);
+        setContentView(webView);
 
-    private void checkForUpdates() {
-        Thread thread = new Thread(new Runnable() {
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setLoadWithOverviewMode(true);
+        settings.setUseWideViewPort(true);
+        settings.setAllowFileAccess(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setUserAgentString(settings.getUserAgentString() + " SepahrmotorAdmin/2.0");
+
+        CookieManager cookies = CookieManager.getInstance();
+        cookies.setAcceptCookie(true);
+        cookies.setAcceptThirdPartyCookies(webView, true);
+
+        webView.addJavascriptInterface(new Bridge(), "SepahrmotorApp");
+
+        webView.setWebViewClient(new WebViewClient() {
             @Override
-            public void run() {
+            public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                String host = uri.getHost();
+                if (host != null && (host.equals("spmotor.ir") || host.endsWith(".spmotor.ir"))) {
+                    return false;
+                }
                 try {
-                    URL url = new URL("https://api.github.com/repos/Arashtahmasbi3/spmotor-admin-android/releases/latest");
-                    HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-                    conn.setConnectTimeout(8000);
-                    conn.setReadTimeout(8000);
-                    conn.setRequestProperty("Accept", "application/vnd.github+json");
-                    if (conn.getResponseCode() != 200) return;
-                    BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
-                    StringBuilder sb = new StringBuilder();
-                    String line;
-                    while ((line = reader.readLine()) != null) sb.append(line);
-                    reader.close();
-                    JSONObject json = new JSONObject(sb.toString());
-                    String tag = json.optString("tag_name", "");
-                    final String remote = tag.startsWith("v") ? tag.substring(1) : tag;
-                    final String note = json.optString("body", "");
-                    String downloadUrl = null;
-                    JSONArray assets = json.optJSONArray("assets");
-                    if (assets != null) {
-                        for (int i = 0; i < assets.length(); i++) {
-                            JSONObject a = assets.getJSONObject(i);
-                            if (a.optString("name", "").endsWith(".apk")) {
-                                downloadUrl = a.optString("browser_download_url", null);
-                                break;
-                            }
-                        }
-                    }
-                    if (downloadUrl == null || remote.isEmpty()) return;
-                    PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
-                    String current = info.versionName == null ? "" : info.versionName;
-                    if (remote.equals(current)) return;
-                    final String fUrl = downloadUrl;
-                    new Handler(Looper.getMainLooper()).post(new Runnable() {
-                        @Override
-                        public void run() {
-                            new AlertDialog.Builder(LauncherActivity.this)
-                                    .setTitle("بروزرسانی نسخه " + remote)
-                                    .setMessage(note.isEmpty() ? "نسخه جدید سپهرموتور آماده نصب است." : note)
-                                    .setPositiveButton("دانلود و نصب", new DialogInterface.OnClickListener() {
-                                        public void onClick(DialogInterface dialog, int which) {
-                                            try {
-                                                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(fUrl)));
-                                            } catch (Exception ignored) {}
-                                        }
-                                    })
-                                    .setNegativeButton("بعداً", null)
-                                    .show();
-                        }
-                    });
+                    startActivity(new Intent(Intent.ACTION_VIEW, uri));
                 } catch (Exception ignored) {
+                    // cannot open external link
+                }
+                return true;
+            }
+        });
+
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (filePathCallback != null) {
+                    filePathCallback.onReceiveValue(null);
+                }
+                filePathCallback = callback;
+                try {
+                    Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    intent.setType("*/*");
+                    if (params != null && params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                    }
+                    startActivityForResult(Intent.createChooser(intent, "انتخاب فایل"), FILE_CHOOSER_REQUEST);
+                    return true;
+                } catch (Exception e) {
+                    filePathCallback = null;
+                    return false;
                 }
             }
         });
-        thread.setDaemon(true);
-        thread.start();
+
+        String openUrl = getIntent() != null ? getIntent().getStringExtra("open_url") : null;
+        if (openUrl != null && openUrl.startsWith("/")) {
+            webView.loadUrl("https://spmotor.ir" + openUrl);
+        } else {
+            webView.loadUrl(HOME_URL);
+        }
+
+        SharedPreferences prefs = getSharedPreferences("spmotor_admin", MODE_PRIVATE);
+        if (!prefs.getString("device_token", "").isEmpty()) {
+            Intent service = new Intent(this, NotifyService.class);
+            if (Build.VERSION.SDK_INT >= 26) {
+                startForegroundService(service);
+            } else {
+                startService(service);
+            }
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        String url = intent != null ? intent.getStringExtra("open_url") : null;
+        if (url != null && url.startsWith("/") && webView != null) {
+            webView.loadUrl("https://spmotor.ir" + url);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == FILE_CHOOSER_REQUEST) {
+            if (filePathCallback == null) {
+                super.onActivityResult(requestCode, resultCode, data);
+                return;
+            }
+            Uri[] results = null;
+            if (resultCode == RESULT_OK && data != null) {
+                if (data.getClipData() != null) {
+                    int count = data.getClipData().getItemCount();
+                    results = new Uri[count];
+                    for (int i = 0; i < count; i++) {
+                        results[i] = data.getClipData().getItemAt(i).getUri();
+                    }
+                } else if (data.getData() != null) {
+                    results = new Uri[]{data.getData()};
+                }
+            }
+            filePathCallback.onReceiveValue(results);
+            filePathCallback = null;
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (webView != null && webView.canGoBack()) {
+            webView.goBack();
+        } else {
+            super.onBackPressed();
+        }
+    }
+
+    class Bridge {
+        @JavascriptInterface
+        public void setAdminToken(String token) {
+            if (token == null || token.length() < 20) return;
+            SharedPreferences prefs = getSharedPreferences("spmotor_admin", MODE_PRIVATE);
+            String previous = prefs.getString("device_token", "");
+            boolean changed = !token.equals(previous);
+            prefs.edit().putString("device_token", token).apply();
+            if (changed) {
+                prefs.edit().putBoolean("initialized", false).putLong("last_id", 0).apply();
+            }
+            Intent service = new Intent(LauncherActivity.this, NotifyService.class);
+            if (Build.VERSION.SDK_INT >= 26) {
+                startForegroundService(service);
+            } else {
+                startService(service);
+            }
+        }
+
+        @JavascriptInterface
+        public void clearAdminToken() {
+            getSharedPreferences("spmotor_admin", MODE_PRIVATE).edit().remove("device_token").apply();
+            stopService(new Intent(LauncherActivity.this, NotifyService.class));
+        }
     }
 }
